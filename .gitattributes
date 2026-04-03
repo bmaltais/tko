@@ -1,0 +1,13 @@
+# Enforce LF line endings for all files in this repo
+* text=auto eol=lf
+
+# Go source — always LF
+*.go text eol=lf
+
+# JSON, Markdown, shell scripts — always LF
+*.json text eol=lf
+*.md text eol=lf
+*.sh text eol=lf
+
+# Windows binaries — no line ending conversion
+*.exe binary
