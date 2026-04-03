@@ -68,6 +68,103 @@ func Sig(command, subcommand string) string {
 	return command + "-" + subcommand
 }
 
+// SigFromArgs derives the most specific signature possible from the full
+// argument list, adding a qualifier 3rd component when the command+subcommand
+// alone would be too coarse.
+//
+// Examples:
+//
+//	["uv", "run", "python", "scripts/query.py"]   → "uv-run-query.py"
+//	["uv", "run", "-m", "pytest"]                 → "uv-run-pytest"
+//	["uv", "run", "--project", "foo", "python", "scripts/eval.py"] → "uv-run-eval.py"
+//	["npx", "eslint", "--fix"]                    → "npx-eslint"
+//	["node", "scripts/build.js"]                  → "node-build.js"
+//	["cargo", "test", "--release"]                → "cargo-test"   (no qualifier needed)
+func SigFromArgs(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	command := args[0]
+	subcommand := ""
+	if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
+		subcommand = args[1]
+	}
+	base := Sig(command, subcommand)
+
+	qualifier := extractQualifier(command, subcommand, args[2:])
+	if qualifier == "" {
+		return base
+	}
+	return base + "-" + qualifier
+}
+
+// extractQualifier returns an optional 3rd sig component for commands whose
+// subcommand alone is not specific enough.
+func extractQualifier(command, subcommand string, rest []string) string {
+	// interpreters whose name should be skipped when looking for a script
+	interpreters := map[string]bool{
+		"python": true, "python3": true, "python2": true, "pypy": true, "pypy3": true,
+	}
+
+	switch command {
+	case "uv":
+		if subcommand != "run" {
+			return ""
+		}
+		return scriptQualifier(rest, interpreters)
+
+	case "node", "nodejs":
+		// node script.js [args…]
+		return scriptQualifier(rest, nil)
+
+	case "npx", "pnpx", "bunx":
+		// npx <package> [args…] — use the package name as qualifier
+		for _, a := range rest {
+			if !strings.HasPrefix(a, "-") {
+				return filepath.Base(a)
+			}
+		}
+
+	case "deno":
+		if subcommand == "run" {
+			return scriptQualifier(rest, nil)
+		}
+	}
+
+	return ""
+}
+
+// scriptQualifier walks args, skipping flags and optional interpreter names,
+// and returns the basename of the first script file it finds.
+// If a -m <module> pattern is found, the module name is returned instead.
+func scriptQualifier(args []string, skipNames map[string]bool) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "-m" || a == "--module" {
+			// Next non-empty arg is the module name.
+			if i+1 < len(args) {
+				return filepath.Base(args[i+1])
+			}
+			return ""
+		}
+		if strings.HasPrefix(a, "-") {
+			// Flag: skip its value too if it looks like a key=value or bare flag.
+			// Simple heuristic: if next arg doesn't start with -, it's the value.
+			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++ // skip value
+			}
+			continue
+		}
+		// Non-flag arg.
+		if skipNames != nil && skipNames[a] {
+			continue // skip interpreter name
+		}
+		// Looks like a script path or module.
+		return filepath.Base(a)
+	}
+	return ""
+}
+
 // ParseSig splits a sig back into command + subcommand.
 func ParseSig(sig string) (command, subcommand string) {
 	parts := strings.SplitN(sig, "-", 2)

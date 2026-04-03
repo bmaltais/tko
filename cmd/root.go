@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strings"
 
 	"github.com/bmaltais/tko/internal/capture"
 	"github.com/bmaltais/tko/internal/compress"
@@ -49,13 +48,10 @@ func init() {
 func proxyRun(args []string) {
 	cfg := config.Load()
 
-	// Build command signature.
+	// Build command signature — uses full args for 3-level specificity
+	// e.g. "uv run python scripts/query.py" → "uv-run-query.py"
+	sig := profile.SigFromArgs(args)
 	command := args[0]
-	subcommand := ""
-	if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
-		subcommand = args[1]
-	}
-	sig := profile.Sig(command, subcommand)
 
 	// Excluded commands pass through without any processing.
 	if cfg.IsExcluded(sig) || cfg.IsExcluded(command) {
